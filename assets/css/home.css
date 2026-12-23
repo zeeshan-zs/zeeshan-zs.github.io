@@ -179,3 +179,13 @@ footer.wrap{padding-block:28px;display:flex;flex-wrap:wrap;gap:12px 32px;justify
 .fx{position:relative;isolation:isolate}
 .fx>canvas{position:absolute;z-index:-1;top:0;left:50%;width:100vw;max-width:none;height:100%;transform:translateX(-50%);-webkit-mask:linear-gradient(transparent,#000 16%,#000 84%,transparent);mask:linear-gradient(transparent,#000 16%,#000 84%,transparent)}
 .fx .log h3,.fx .log p,.qa h3,.qa .body p{width:fit-content;background:var(--bg);box-shadow:0 0 9px 6px var(--bg);transition:background .4s,box-shadow .4s} /* keeps the motion behind small text */
+
+/* tall, wide screens such as large tablets held upright: photo above the headline, so the top is not empty */
+@media(min-width:900px) and (max-aspect-ratio:1/1){
+ .hero{flex-direction:column;align-items:stretch;justify-content:flex-end;padding-top:0}
+ .hero h1{font-size:clamp(90px,10.6vw,138px)}.hero .lede{max-width:56ch}
+ .hero .portrait{position:relative;right:auto;height:auto;width:min(60vw,38svh);margin:50px auto -70px}
+ .hero .portrait img{-webkit-mask:linear-gradient(#000 50%,transparent 94%);mask:linear-gradient(#000 50%,transparent 94%)}
+ .hero .sel{--foot:92px}
+ .passing{top:72px;font-size:min(20vw,220px);-webkit-mask:none;mask:none}
+}

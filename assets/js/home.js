@@ -309,7 +309,7 @@
     }
     funnel(dt) {
       const { ctx, w, h, m } = this, dark = root.dataset.theme === 'dark';
-      this.t += dt * .016; this.base = w > 899 ? .4 : this.cv.closest('.contact') ? .9 : .24;
+      this.t += dt * .016; this.base = w > 899 && (w > h || this.cv.closest('.contact')) ? .4 : this.cv.closest('.contact') ? .9 : .24;
       if (this.mx === undefined) { this.mx = m.x; this.my = m.y; this.force = 0; }
       const ease = 1 - Math.pow(.9, dt), inside = m.x > -900 && !m.out;
       if (this.force < .02) { this.mx = m.x; this.my = m.y; }
