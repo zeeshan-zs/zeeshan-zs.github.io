@@ -28,7 +28,8 @@ h3{font-weight:500;letter-spacing:-.02em;line-height:1.2;font-size:clamp(19px,1.
 
 [data-theme=light]{--bar:95%}
 .top{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:clamp(12px,2vw,28px);height:68px;padding:0 var(--pad);background:color-mix(in srgb,var(--bg) var(--bar,78%),transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.logo{margin-right:auto;font-weight:500;letter-spacing:-.02em;text-decoration:none;position:relative;z-index:2}
+.logo{display:flex;align-items:center;gap:11px;white-space:nowrap;margin-right:auto;font-weight:500;letter-spacing:-.02em;text-decoration:none;position:relative;z-index:2}
+.logo svg{flex:none;overflow:visible}.logo .b{transition:transform .35s var(--ease)}.logo:hover .b:first-child{transform:translateX(-4px)}.logo:hover .b:last-child{transform:translateX(4px)}
 nav{display:flex;gap:clamp(14px,2vw,30px)}
 nav a{text-decoration:none;color:var(--dim);padding:10px 0;transition:color .2s}nav a:hover,nav a.on{color:var(--ink)}
 .theme{width:44px;height:44px;display:grid;place-items:center;position:relative;z-index:2}.theme svg{width:21px;transition:transform .6s var(--ease)}[data-theme=light] .theme svg{transform:rotate(180deg)}
