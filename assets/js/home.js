@@ -193,6 +193,7 @@
     box.innerHTML = '<button type="button" aria-label="Close video"><span>Close</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16"/></svg></button><div></div><a target="_blank" rel="noopener">Watch on YouTube</a>';
     document.body.append(box);
     const slot = $('div', box), out = $('a', box);
+    out.href = videos[0].href; // replaced by the clicked video
     let hadCursor = false;
     videos.forEach(a => {
       a.setAttribute('aria-haspopup', 'dialog');
