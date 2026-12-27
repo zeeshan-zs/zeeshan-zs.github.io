@@ -40,6 +40,8 @@ nav a{text-decoration:none;color:var(--dim);padding:10px 0;transition:color .2s}
 canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
 canvas[data-field=funnel]{-webkit-mask:linear-gradient(90deg,transparent,#000 14%,#000 90%,transparent);mask:linear-gradient(90deg,transparent,#000 14%,#000 90%,transparent)}
 .hero-text{position:relative;max-width:1440px;width:100%;margin:0 auto}
+/* The text box spans the hero, so let the mouse through to the portrait except on the words and links */
+.hero-text{pointer-events:none}.hero-text .ln>span,.hero-text .lede,.hero-text .actions>*{pointer-events:auto}
 .hero h1{margin-bottom:clamp(20px,2.4vw,36px)}
 .ln{display:block;overflow:hidden;padding-bottom:.14em;margin-bottom:-.14em}
 .ln>span{display:inline-block}
