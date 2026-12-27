@@ -25,6 +25,7 @@ h3{font-weight:500;letter-spacing:-.02em;line-height:1.2;font-size:clamp(19px,1.
 .btn.ghost:hover{border-color:var(--accent)}
 .more{display:inline-block;padding:10px 0;font-weight:500;text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:6px;text-decoration-thickness:1px}
 .more:hover{color:var(--accent)}
+.more.play::before{content:"";display:inline-block;width:.62em;height:.74em;margin-right:.5em;background:var(--accent);clip-path:polygon(0 0,100% 50%,0 100%)}
 
 [data-theme=light]{--bar:95%}
 .top{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:clamp(12px,2vw,28px);height:68px;padding:0 var(--pad);background:color-mix(in srgb,var(--bg) var(--bar,78%),transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
@@ -48,6 +49,8 @@ canvas[data-field=funnel]{-webkit-mask:linear-gradient(90deg,transparent,#000 14
 .portrait{position:absolute;z-index:-1;right:clamp(0px,5vw,110px);bottom:0;height:var(--ph);aspect-ratio:682/900}
 .portrait img{width:100%;height:100%;object-fit:contain;object-position:bottom;filter:grayscale(1) contrast(1.08);transition:filter .8s;-webkit-mask:linear-gradient(#000 72%,transparent);mask:linear-gradient(#000 72%,transparent)}
 .portrait:hover img{filter:none}
+/* Solid silhouette under the photo, so the moving background never shows through where the photo fades */
+.portrait::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--bg);transition:background .4s;-webkit-mask:url(../img/home/portrait.png) bottom/contain no-repeat;mask:url(../img/home/portrait.png) bottom/contain no-repeat}
 /* Words that pass behind the portrait */
 .passing{position:absolute;z-index:-2;left:0;right:0;top:clamp(20px,4.5svh,60px);overflow:hidden;white-space:nowrap;font-weight:600;font-size:clamp(76px,min(9.4vw,17svh),170px);line-height:1.12;letter-spacing:-.055em;color:color-mix(in srgb,var(--ink) 11%,transparent)}
 .passing div{display:inline-flex;animation:pass 60s linear infinite}.passing span{padding-right:.45em}
@@ -190,3 +193,12 @@ footer.wrap{padding-block:28px;display:flex;flex-wrap:wrap;gap:12px 32px;justify
  .hero .sel{--foot:92px}
  .passing{top:72px;font-size:min(20vw,220px);-webkit-mask:none;mask:none}
 }
+
+/* Video pop-up, built by home.js for YouTube links */
+.video{margin:auto;border:0;padding:0;background:none;color:#fff;width:min(94vw,1120px,calc((100dvh - 150px)*16/9));max-width:none;max-height:none;overflow:visible}
+.video::backdrop{background:rgba(4,8,16,.88)}
+.video button{display:flex;align-items:center;min-height:44px;margin:0 0 10px auto;padding:0 20px;border-radius:99px;background:#fff;color:#0b1220}
+.video iframe{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000}
+.video a{display:table;margin:6px auto 0;padding:10px;text-underline-offset:5px}
+.video :focus-visible{outline-color:#58aefc}
+html:has(.video[open]){overflow:hidden;scrollbar-gutter:stable}

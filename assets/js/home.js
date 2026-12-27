@@ -204,6 +204,37 @@
     from = null; g?.classList.remove('drag');
   });
 
+  // YouTube video links play in a pop-up. New-tab clicks, and browsers without dialog, still use the plain link
+  const videoId = a => (a.href.match(/(?:youtu\.be\/|youtube\.com\/watch\?(?:.*&)?v=)([\w-]{11})/) || [])[1];
+  const videos = $$('a[href*="youtu"]').filter(videoId);
+  if (videos.length && window.HTMLDialogElement) {
+    const box = document.createElement('dialog');
+    box.className = 'video';
+    box.innerHTML = '<button type="button">Close</button><div></div><a target="_blank" rel="noopener">Watch on YouTube</a>';
+    document.body.append(box);
+    const slot = $('div', box), out = $('a', box);
+    let hadCursor = false;
+    videos.forEach(a => {
+      a.setAttribute('aria-haspopup', 'dialog');
+      a.addEventListener('click', e => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        const title = a.textContent.trim() || $('img', a)?.alt || 'Video';
+        const frame = document.createElement('iframe'); // created on click, so YouTube loads only when wanted
+        frame.title = title;
+        frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; frame.allowFullscreen = true;
+        frame.referrerPolicy = 'strict-origin-when-cross-origin';
+        frame.src = `https://www.youtube-nocookie.com/embed/${videoId(a)}?autoplay=1&playsinline=1&rel=0`;
+        slot.replaceChildren(frame); out.href = a.href; box.setAttribute('aria-label', title);
+        hadCursor = root.classList.contains('cur'); root.classList.remove('cur'); // the native cursor is needed above a dialog
+        box.showModal();
+      });
+    });
+    out.addEventListener('click', () => box.close());
+    box.addEventListener('click', e => { if (e.target === box || e.target.matches('button')) box.close(); });
+    box.addEventListener('close', () => { slot.replaceChildren(); if (hadCursor) root.classList.add('cur'); });
+  }
+
   // Pointer effects: cursor, magnetic buttons, card light, project preview, portrait drift
   if (mouse && !still) {
     root.classList.add('cur');
