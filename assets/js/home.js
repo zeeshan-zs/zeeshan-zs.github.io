@@ -156,26 +156,6 @@
     });
   });
 
-  // AI workflow tabs
-  const tabs = $$('[role=tab]');
-  const pick = (t, focus) => {
-    tabs.forEach(x => {
-      const on = x === t;
-      x.setAttribute('aria-selected', on);
-      x.tabIndex = on ? 0 : -1;
-      document.getElementById(x.getAttribute('aria-controls')).classList.toggle('on', on);
-    });
-    if (focus) t.focus();
-  };
-  tabs.forEach((t, i) => {
-    t.addEventListener('click', () => pick(t));
-    t.addEventListener('keydown', e => {
-      const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-      if (d) { e.preventDefault(); pick(tabs[(i + d + tabs.length) % tabs.length], true); }
-    });
-  });
-  if (tabs.length) pick(tabs[0]);
-
   // Copy email
   $$('[data-copy]').forEach(b => b.addEventListener('click', async () => {
     const label = b.textContent;
