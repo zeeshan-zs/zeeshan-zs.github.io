@@ -197,8 +197,23 @@ footer.wrap{padding-block:28px;display:flex;flex-wrap:wrap;gap:12px 32px;justify
 /* Video pop-up, built by home.js for YouTube links */
 .video{margin:auto;border:0;padding:0;background:none;color:#fff;width:min(94vw,1120px,calc((100dvh - 150px)*16/9));max-width:none;max-height:none;overflow:visible}
 .video::backdrop{background:rgba(4,8,16,.88)}
-.video button{display:flex;align-items:center;min-height:44px;margin:0 0 10px auto;padding:0 20px;border-radius:99px;background:#fff;color:#0b1220}
+.video button{display:flex;align-items:center;gap:8px;min-height:44px;margin:0 0 10px auto;padding:0 20px;border-radius:99px;background:#fff;color:#0b1220}
+.video svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .video iframe{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000}
 .video a{display:table;margin:6px auto 0;padding:10px;text-underline-offset:5px}
 .video :focus-visible{outline-color:#58aefc}
 html:has(.video[open]){overflow:hidden;scrollbar-gutter:stable}
+/* Phones and small tablets: the player fills the screen, with a round close button in the corner */
+@media(max-width:899px),(max-height:520px){
+ .video{inset:0;margin:0;width:100%;height:100dvh}
+ .video[open]{display:flex;flex-direction:column;align-items:center;justify-content:center}
+ .video::backdrop{background:#04070d}
+ .video button{position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:48px;height:48px;margin:0;padding:0;justify-content:center;background:#1d2635;color:#fff}
+ .video button span{display:none}.video svg{width:22px;height:22px}
+ .video div{width:min(100%,calc((100dvh - 160px)*16/9))}
+ .video iframe{border-radius:0}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .video div{width:min(calc(100% - 128px),calc(100dvh*16/9))} /* leaves room beside the video for the close button */
+ .video a{display:none}
+}
