@@ -1,6 +1,6 @@
 /* Hero figure: one person, five roles. Between poses the figure spins up into a whirlwind of
-   their own colours, then snaps out as the next role. Drawn with WebGL 2; without it, or with
-   reduced motion, the standing photo simply stays in place. */
+   their own colours, then snaps out as the next role. Drawn with WebGL 2; without it, on slow
+   graphics, or with reduced motion, the standing photo simply stays in place. */
 (() => {
   const fig = document.querySelector('[data-poses]');
   if (!fig || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -141,8 +141,7 @@
   }`;
 
   const cv = document.createElement('canvas');
-  const gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' });
-  if (!gl) return;
+  let gl;
   cv.className = 'turn'; cv.setAttribute('aria-hidden', 'true');
   const small = innerWidth * Math.min(devicePixelRatio, 2) < 1300;
   const base = fig.dataset.poses;
@@ -158,17 +157,20 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return x;
   };
-  const load = async src => { const im = new Image(); im.src = src; await im.decode(); return im; };
+  const load = async src => createImageBitmap(await (await fetch(src)).blob(), { premultiplyAlpha: 'premultiply' });
 
   let prog, u, at = 0, next = 0, begun = 0, since = 0, on = false, ready = false, busy = false, spun = 0, asked = false;
-  const build = () => {
+  const build = async () => {
     prog = gl.createProgram();
     for (const [kind, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
       const s = gl.createShader(kind); gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.warn(gl.getShaderInfoLog(s)); return false; }
       gl.attachShader(prog, s);
     }
-    gl.linkProgram(prog); gl.useProgram(prog);
+    gl.linkProgram(prog);
+    const side = gl.getExtension('KHR_parallel_shader_compile'); // lets the page carry on while it compiles
+    while (side && !gl.getProgramParameter(prog, side.COMPLETION_STATUS_KHR)) await new Promise(k => setTimeout(k, 30));
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(prog)); return false; }
+    gl.useProgram(prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
@@ -221,14 +223,35 @@
     since = performance.now(); requestAnimationFrame(step);
   };
 
+  // Ask a background worker which graphics this device has, as the question alone can freeze a slow computer
+  const software = () => new Promise(done => {
+    if (!window.Worker || !window.OffscreenCanvas) return done(false);
+    const code = `const g = new OffscreenCanvas(1, 1).getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info');
+      postMessage(g ? String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)) : '')`;
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), w = new Worker(url);
+    const end = v => { w.terminate(); URL.revokeObjectURL(url); done(v); };
+    w.onmessage = e => end(/swiftshader|llvmpipe|software|basic render/i.test(e.data));
+    w.onerror = () => end(false);
+  });
   const init = async () => {
-    if (!build()) return;
+    if (await software()) return;
+    gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power',
+      failIfMajorPerformanceCaveat: true }); // no graphics chip: keep the photo
+    if (!gl) return;
+    if (!await build()) return;
+    // Time a small whirlwind frame before loading the poses. Too slow at full size: keep the photo
+    const dot = new Uint8Array(4), trial = () => { paint(.45); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); };
+    cv.width = cv.height = 256; gl.viewport(0, 0, 256, 256); trial();
+    const began = performance.now(); trial(); trial();
+    const full = fig.clientWidth * fig.clientHeight * 2.2 * Math.min(devicePixelRatio || 1, 2) ** 2;
+    if ((performance.now() - began) / 2 / 65536 * full > 120) return;
     const w = small ? 520 : 800;
     try {
       const all = await Promise.all([...POSES.map(p => load(`${base}${p.name}-${w}.webp`)), ...VIEWS.map(v => load(`${base}${v}-320.webp`))]);
-      all.forEach(im => tex.push(upload(im)));
+      for (const im of all) { tex.push(upload(im)); im.close(); await new Promise(k => setTimeout(k, 20)); } // one at a time
     } catch (e) { return; } // a missing picture leaves the photo in place
-    fig.append(cv); ready = true; size(); paint(0);
+    fig.append(cv); size();
+    ready = true; paint(0);
     fig.classList.add('turning'); fig.dataset.role = 'stand'; hug(POSES[0].box);
     new ResizeObserver(size).observe(fig);
     new IntersectionObserver(([e]) => { on = e.isIntersecting; go(); }, { threshold: .15 }).observe(fig);
@@ -237,5 +260,6 @@
     cv.addEventListener('webglcontextlost', () => { fig.classList.remove('turning'); ready = on = false; cv.remove(); });
     fig.preview = (from, t) => { ready = false; on = false; at = from; next = (from + 1) % POSES.length; paint(t); };
   };
-  if (document.readyState === 'complete') init(); else addEventListener('load', init);
+  const soon = () => setTimeout(init, 600);
+  if (document.readyState === 'complete') soon(); else addEventListener('load', soon);
 })();
