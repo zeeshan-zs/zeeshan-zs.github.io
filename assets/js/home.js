@@ -59,16 +59,19 @@
   if (tag && !still) {
     const roles = tag.dataset.roles.split(','), slot = $('i', tag), box = tag.parentElement;
     const fit = () => { tag.style.width = 'auto'; return tag.offsetWidth; };
-    let r = 0;
-    setInterval(() => {
-      if (document.hidden || scrollY > innerHeight) return;
+    const show = role => {
       const before = tag.offsetWidth;
-      r = (r + 1) % roles.length; slot.textContent = roles[r];
+      slot.textContent = role;
       const after = fit();
       tag.style.width = `${before}px`; tag.offsetWidth; tag.style.width = `${after}px`;
       slot.classList.remove('swap'); slot.offsetWidth; slot.classList.add('swap');
       box.dispatchEvent(new Event('nudge'));
+    };
+    let r = 0;
+    if (roles.length > 1) setInterval(() => {
+      if (!document.hidden && scrollY <= innerHeight) show(roles[r = (r + 1) % roles.length]);
     }, 2800);
+    tag.addEventListener('role', e => show(e.detail)); // poses.js names each pose
   }
 
   // Selection boxes: every corner moves on its own, so all four sides change length and angle separately.
