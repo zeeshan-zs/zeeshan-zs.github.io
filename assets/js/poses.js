@@ -15,14 +15,14 @@
     { name: 'write', role: 'Copywriter', box: [.159, .165, .781, .992] }
   ];
   const VIEWS = ['right', 'back', 'left'];
-  const HOLD = 2700, TURN = 1500;
+  const HOLD = 2700;
   const PAD = { x: .42, top: .16, foot: .05 }; // room around the frame for the whirlwind
 
   const vert = `#version 300 es
   in vec2 a; out vec2 q; void main(){ q = a * .5 + .5; gl_Position = vec4(a, 0., 1.); }`;
 
   // Units: heights of the frame. x is 0 at the centre, y is 0 at the feet and 1 at the top.
-  const frag = `#version 300 es
+  const tornado = `#version 300 es
   precision highp float;
   in vec2 q; out vec4 o;
   uniform sampler2D A, B, R, K, L;   // from, to, right side, back, left side
@@ -140,6 +140,145 @@
     o = c * (1. - glow.a) + glow;
   }`;
 
+  // Shared by the two particle programs: when each spot of the figure breaks away, and when it lands
+  const times = `
+  float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float grain(vec2 p){ return hash(floor(p * 130.)) * .6 + hash(floor(p * 34.) + 7.) * .4; }
+  float leaves(vec2 p){ return clamp((.32 - p.x) * .34 + (grain(p) - .5) * .13 + abs(p.y - .55) * .05, .015, .5); }
+  float lands(vec2 p){ return clamp(.60 + (.32 - p.x) * .32 + (grain(p) - .5) * .13 + abs(p.y - .55) * .05, .52, .97); }`;
+
+  // Funnel particles, part 1: the solid photo, eaten away and filled back in
+  const dissolve = `#version 300 es
+  precision highp float;
+  in vec2 q; out vec4 o;
+  uniform sampler2D A, B; uniform vec4 view; uniform float t, lite;
+  ${times}
+  vec4 at(sampler2D s, vec2 p){
+    vec2 u = vec2(p.x * 1.5 + .5, 1. - p.y);
+    return u.x <= 0. || u.x >= 1. || u.y <= 0. || u.y >= 1. ? vec4(0.) : texture(s, u);
+  }
+  void main(){
+    vec2 p = view.xy + q * view.zw;
+    if (t <= 0.) { o = at(A, p); return; }
+    vec3 blue = mix(vec3(.45, .76, 1.), vec3(.02, .39, .73), lite);
+    float gone = t - leaves(p), here = t - lands(p);
+    vec4 a = at(A, p) * step(gone, 0.), b = at(B, p) * step(0., here);
+    a.rgb = mix(a.rgb, blue * a.a, .8 * smoothstep(-.035, 0., gone));
+    b.rgb = mix(b.rgb, blue * b.a, .7 * (1. - smoothstep(0., .06, here)));
+    o = b + a * (1. - b.a);
+  }`;
+  // Part 2: the pieces. The old pose streams off along the lanes, the new one arrives from them
+  const flyVert = `#version 300 es
+  precision highp float;
+  in vec2 a; in vec2 spot; in vec3 ink;
+  out vec4 col; out vec2 k;
+  uniform vec4 view; uniform float t, lite, coming; uniform vec2 lane;
+  ${times}
+  float away(float time){ return coming > .5 ? (lands(spot) - time) / .36 : (time - leaves(spot)) / .36; }
+  vec2 place(float s){
+    float r = hash(spot * 91.7), r2 = hash(spot * 37.3 + 4.);
+    float e = smoothstep(0., .72, s), way = coming > .5 ? -1. : 1.;
+    float x = spot.x + way * (s * s * (1.05 + r * .55) + s * .05);
+    float mid = lane.x + sin(x * 3.1 + r * .5) * .022;
+    float y = mix(spot.y, mid + (r2 * 2. - 1.) * lane.y, e);
+    y += sin(s * 7. + r * 6.28) * .05 * s * (1. - e) + sin(x * 11. + r2 * 6.28) * .012 * (1. - e) * min(1., s * 6.);
+    return vec2(x, y);
+  }
+  void main(){
+    float s = away(t);
+    if (s <= 0. || s >= 1.) { gl_Position = vec4(2., 2., 0., 1.); return; }
+    float back = max(0., s - .055 - .05 * s);
+    vec2 head = place(s), tail = place(back), way = head - tail;
+    float len = length(way), r = hash(spot * 17.9);
+    way = len > 1e-5 ? way / len : vec2(1., 0.);
+    float thick = mix(.0021, mix(.0009, .0017, r), smoothstep(0., .35, s));
+    vec2 mid = (head + tail) * .5, side = vec2(-way.y, way.x);
+    vec2 p = mid + way * a.x * (len * .5 + thick) + side * a.y * thick;
+    vec3 blue = mix(vec3(.345, .682, .988), vec3(.02, .39, .73), lite);
+    vec3 hot = mix(vec3(.86, .95, 1.), vec3(.02, .25, .55), lite);
+    vec3 c = mix(ink, r > .86 ? hot : blue, smoothstep(.08, .55, s));
+    // Most pieces melt away on the way, so the stream thins into fine lines and fades at the canvas edge
+    float rare = hash(spot * 53.1 + 2.), last = rare > .93 ? 1. : .16 + rare * .34;
+    float alpha = (1. - smoothstep(last * .55, last, s)) * mix(1., .8, smoothstep(.1, .5, s));
+    alpha *= 1. - smoothstep(.36, .58, abs(mid.x));
+    col = vec4(c, alpha); k = vec2(a.x, len / thick);
+    gl_Position = vec4((p - view.xy) / view.zw * 2. - 1., 0., 1.);
+  }`;
+  const flyFrag = `#version 300 es
+  precision highp float;
+  in vec4 col; in vec2 k; out vec4 o;
+  uniform float coming;
+  void main(){ // bright at the front, fading along the trail
+    float f = mix(1., smoothstep(-1.1, .9, coming > .5 ? -k.x : k.x), smoothstep(3., 12., k.y));
+    float a = col.a * f; o = vec4(col.rgb * a, a);
+  }`;
+
+  // Sliced spin: the figure is cut into rings that turn one after another
+  const slices = `#version 300 es
+  precision highp float;
+  in vec2 q; out vec4 o;
+  uniform sampler2D A, B, R, K, L; uniform vec4 view; uniform float t, lite;
+  const float N = 20., PI = 3.14159265;
+  float hash(float n){ return fract(sin(n * 127.1) * 43758.5453); }
+  vec4 at(sampler2D s, vec2 p){
+    vec2 u = vec2(p.x * 1.5 + .5, 1. - p.y);
+    return u.x <= 0. || u.x >= 1. || u.y <= 0. || u.y >= 1. ? vec4(0.) : textureLod(s, u, 0.);
+  }
+  vec4 face(float n, vec2 p){ return n < .5 ? at(A, p) : n < 1.5 ? at(R, p) : n < 2.5 ? at(K, p) : n < 3.5 ? at(L, p) : at(B, p); }
+  float turnAt(float i, out float busy){
+    float wait = (1. - i / N) * .36 + mod(i, 2.) * .055 + hash(i + 2.) * .03;   // top first, neighbours out of step
+    float s = clamp((t - wait) / .54, 0., 1.);
+    busy = smoothstep(0., .12, s) * (1. - smoothstep(.74, 1., s));
+    float e = s < .5 ? 4. * s * s * s : 1. - pow(-2. * s + 2., 3.) / 2.;
+    return e + .035 * sin(clamp((s - .62) / .38, 0., 1.) * PI) ;                     // a touch past, then back
+  }
+  vec4 ring(float i, vec2 p, out float busy){
+    float turn = turnAt(i, busy) * 4., n = clamp(floor(turn + .5), 0., 4.);
+    float ang = (turn - n) * PI * .5, wide = max(cos(ang), .3);
+    float drift = busy * (mod(i, 2.) * 2. - 1.) * .022;                          // rings slide apart as they turn
+    float x = (p.x - drift - sin(ang) * .045) / wide;
+    float blur = busy * .030;
+    vec4 c = vec4(0.);
+    for (int j = 0; j < 7; j++) c += face(n, vec2(x + (float(j) / 6. - .5) * blur, p.y));
+    c /= 7.;
+    c.rgb *= mix(1., .72 + .38 * cos(ang * 1.6), busy);
+    return c;
+  }
+  void main(){
+    vec2 p = view.xy + q * view.zw;
+    if (t <= 0.) { o = at(A, p); return; }
+    vec3 blue = mix(vec3(.345, .682, .988), vec3(.02, .39, .73), lite);
+    float i = floor(clamp(p.y, 0., .9999) * N), v = p.y * N - i, busy, other;
+    vec4 c = ring(i, p, busy);
+    // The cut: a dark gap with a lit blue edge, open only while the ring is moving
+    float gap = busy * .13, low = smoothstep(gap - .03, gap + .01, v);
+    float edge = busy * (1. - smoothstep(.0, .075, abs(v - gap - .03)));
+    vec4 cap = ring(i, vec2(p.x, (i + .16) / N), other);
+    c *= mix(1., low, step(.001, busy));
+    float line = edge * smoothstep(.25, .75, cap.a);
+    c = c * (1. - line) + vec4(blue, 1.) * line;
+    // Thin rings of light that travel with each turning slice
+    float arc = busy * step(mod(i, 3.), .5), w = .20 + .05 * hash(i), x = p.x / w;
+    if (abs(x) < 1. && arc > 0.) {
+      float dep = sqrt(1. - x * x), y0 = (i + .5) / N, sp = t * 22. + i;
+      for (int z = 0; z < 2; z++) {
+        float f = z == 0 ? 1. : -1.;
+        float g = 1. - smoothstep(.0011, .0032, abs(p.y - y0 + f * dep * .022));
+        g *= pow(1. - fract((sp - atan(f * dep, x)) / 6.2831853), 2.4) * arc * (z == 0 ? .95 : .4 * (1. - c.a));
+        c = c * (1. - g) + vec4(blue, 1.) * g;
+      }
+    }
+    o = c;
+  }`;
+
+  const EFFECTS = {
+    particles: { frag: dissolve, turn: 2100, flip: .62, flying: true },
+    slices: { frag: slices, turn: 1700, flip: .52 },
+    tornado: { frag: tornado, turn: 1500, flip: .64 }
+  };
+  const picked = new URLSearchParams(location.search).get('turn');
+  const fx = EFFECTS[picked] || EFFECTS.tornado, TURN = fx.turn;
+
   const cv = document.createElement('canvas');
   let gl;
   cv.className = 'turn'; cv.setAttribute('aria-hidden', 'true');
@@ -157,12 +296,63 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return x;
   };
+  // Funnel particles: about 24,000 pieces per pose, picked from where the figure is solid
+  let fly = null;
+  const PIECES = small ? 13000 : 24000, swarms = [];
+  const swarm = im => {
+    const w = 160, h = 240, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data, solid = [];
+    for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] > 150) solid.push(i);
+    const out = new Float32Array(PIECES * 5);
+    for (let n = 0; n < PIECES; n++) {
+      const i = solid[Math.floor(n / PIECES * solid.length)], X = i % w, Y = (i / w) | 0;
+      out.set([((X + Math.random()) / w - .5) * 2 / 3, 1 - (Y + Math.random()) / h, d[i * 4] / 255, d[i * 4 + 1] / 255, d[i * 4 + 2] / 255], n * 5);
+    }
+    return out;
+  };
+  const flight = () => {
+    const pr = gl.createProgram();
+    for (const [kind, src] of [[gl.VERTEX_SHADER, flyVert], [gl.FRAGMENT_SHADER, flyFrag]]) {
+      const s = gl.createShader(kind); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(pr, s);
+    }
+    gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(pr)); return; }
+    const loc = Object.fromEntries(['view', 't', 'lite', 'coming', 'lane'].map(n => [n, gl.getUniformLocation(pr, n)]));
+    const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const sets = swarms.map(data => {
+      const v = gl.createVertexArray(); gl.bindVertexArray(v);
+      const set = (name, n, stride, off, each) => {
+        const l = gl.getAttribLocation(pr, name); gl.enableVertexAttribArray(l);
+        gl.vertexAttribPointer(l, n, gl.FLOAT, false, stride, off); gl.vertexAttribDivisor(l, each);
+      };
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad); set('a', 2, 0, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      set('spot', 2, 20, 0, 1); set('ink', 3, 20, 8, 1);
+      gl.bindVertexArray(null); return v;
+    });
+    fly = t => {
+      // Meet the background lines where home.js draws them (see funnel() there)
+      const hero = fig.closest('.hero'), H = hero.clientHeight, W = hero.clientWidth, f = fig.clientHeight;
+      const line = H * (W > 899 && W > H ? .4 : .24), top = fig.offsetTop;
+      gl.useProgram(pr); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniform4f(loc.view, -(1 / 3) * (1 + 2 * PAD.x), -PAD.foot, (2 / 3) * (1 + 2 * PAD.x), 1 + PAD.top + PAD.foot);
+      gl.uniform1f(loc.t, t); gl.uniform2f(loc.lane, 1 - (line - top) / f, H * (W < 900 ? .055 : .085) / f);
+      gl.uniform1f(loc.lite, document.documentElement.dataset.theme === 'light' ? 1 : 0);
+      [at, next].forEach((n, i) => {
+        gl.uniform1f(loc.coming, i); gl.bindVertexArray(sets[n]);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, PIECES);
+      });
+      gl.bindVertexArray(null); gl.disable(gl.BLEND); gl.useProgram(prog);
+    };
+  };
   const load = async src => createImageBitmap(await (await fetch(src)).blob(), { premultiplyAlpha: 'premultiply' });
 
   let prog, u, at = 0, next = 0, begun = 0, since = 0, on = false, ready = false, busy = false, spun = 0, asked = false;
   const build = async () => {
     prog = gl.createProgram();
-    for (const [kind, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
+    for (const [kind, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, fx.frag]]) {
       const s = gl.createShader(kind); gl.shaderSource(s, src); gl.compileShader(s);
       gl.attachShader(prog, s);
     }
@@ -191,7 +381,9 @@
     [tex[at], tex[next], tex[5], tex[6], tex[7]].forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x); });
     gl.uniform1f(u.t, t >= 1 ? 0 : t); gl.uniform1f(u.spin, spun + t * 26);
     gl.uniform1f(u.lite, document.documentElement.dataset.theme === 'light' ? 1 : 0);
+    gl.bindVertexArray(null);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (fly && t > 0 && t < 1) fly(t);
   };
 
   // The selection box hugs whoever is standing there
@@ -208,7 +400,7 @@
     if (!on || document.hidden) { busy = false; return; }
     if (begun) {
       const t = (now - begun) / TURN;
-      if (t > .64 && fig.dataset.role !== POSES[next].name) {
+      if (t > fx.flip && fig.dataset.role !== POSES[next].name) {
         fig.dataset.role = POSES[next].name; hug(POSES[next].box);
         tag.dispatchEvent(new CustomEvent('role', { detail: POSES[next].role }));
       }
@@ -248,8 +440,9 @@
     const w = small ? 520 : 800;
     try {
       const all = await Promise.all([...POSES.map(p => load(`${base}${p.name}-${w}.webp`)), ...VIEWS.map(v => load(`${base}${v}-320.webp`))]);
-      for (const im of all) { tex.push(upload(im)); im.close(); await new Promise(k => setTimeout(k, 20)); } // one at a time
+      for (const im of all) { if (fx.flying && swarms.length < POSES.length) swarms.push(swarm(im)); tex.push(upload(im)); im.close(); await new Promise(k => setTimeout(k, 20)); } // one at a time
     } catch (e) { return; } // a missing picture leaves the photo in place
+    if (fx.flying) flight();
     fig.append(cv); size();
     ready = true; paint(0);
     fig.classList.add('turning'); fig.dataset.role = 'stand'; hug(POSES[0].box);
@@ -260,6 +453,17 @@
     cv.addEventListener('webglcontextlost', () => { fig.classList.remove('turning'); ready = on = false; cv.remove(); });
     fig.preview = (from, t) => { ready = false; on = false; at = from; next = (from + 1) % POSES.length; paint(t); };
   };
+  // PREVIEW ONLY: switch between the transitions. Remove before publishing
+  if (location.hostname === 'localhost') {
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;z-index:90;left:50%;top:76px;transform:translateX(-50%);display:flex;gap:4px;padding:5px;border-radius:99px;background:#16181c;font:500 14px Geist,sans-serif;white-space:nowrap';
+    [['particles', 'Particles'], ['slices', 'Sliced spin'], ['tornado', 'Tornado']].forEach(([k, n]) => {
+      const a = document.createElement('a'); a.href = `?turn=${k}`; a.textContent = n;
+      a.style.cssText = `padding:9px 16px;border-radius:99px;text-decoration:none;color:#fff;background:${fx === EFFECTS[k] ? '#0563bb' : 'none'}`; bar.append(a);
+    });
+    document.body.append(bar);
+  }
+
   const soon = () => setTimeout(init, 600);
   if (document.readyState === 'complete') soon(); else addEventListener('load', soon);
 })();
