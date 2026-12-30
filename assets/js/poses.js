@@ -35,7 +35,9 @@
   ${times}
   vec4 at(sampler2D s, vec2 p){
     vec2 u = vec2(p.x * 1.5 + .5, 1. - p.y);
-    return u.x <= 0. || u.x >= 1. || u.y <= 0. || u.y >= 1. ? vec4(0.) : texture(s, u);
+    // Read first, then cut: reading inside the condition leaves a hairline round the frame on some phones
+    vec4 c = texture(s, u); vec2 m = step(vec2(.004), u) * step(u, vec2(.996));
+    return c * m.x * m.y;
   }
   void main(){
     vec2 p = view.xy + q * view.zw;
