@@ -167,7 +167,7 @@
   };
   const load = async src => createImageBitmap(await (await fetch(src)).blob(), { premultiplyAlpha: 'premultiply' });
 
-  let prog, u, at = 0, next = 0, begun = 0, since = 0, on = false, ready = false, busy = false, asked = false;
+  let prog, u, at = 0, next = 0, begun = 0, since = 0, on = false, ready = false, busy = false, asked = false, sharp = 1, frames = 0, tried = null, settled = false;
   const build = async () => {
     prog = gl.createProgram();
     for (const [kind, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, dissolve]]) {
@@ -189,7 +189,7 @@
     return true;
   };
   const size = () => {
-    const w = fig.clientWidth, h = fig.clientHeight, d = Math.min(devicePixelRatio || 1, 2);
+    const w = fig.clientWidth, h = fig.clientHeight, d = Math.min(devicePixelRatio || 1, 2) * sharp;
     const W = Math.round(w * (1 + 2 * PAD.x) * d), H = Math.round(h * (1 + PAD.top + PAD.foot) * d);
     if (!W || (cv.width === W && cv.height === H)) return;
     cv.width = W; cv.height = H; gl.viewport(0, 0, W, H);
@@ -211,18 +211,28 @@
     sel.style.inset = `${(b[1] - m) * 100}% ${(1 - b[2] - m * 1.5) * 100}% ${(1 - b[3] - .012) * 100}% ${(b[0] - m * 1.5) * 100}%`;
   };
   const start = now => {
-    next = (at + 1) % POSES.length; begun = now; asked = false;
+    next = (at + 1) % POSES.length; begun = now; asked = false; frames = 0;
     hug([.15, .02, .85, .992]); sel.dispatchEvent(new Event('nudge'));
   };
   const step = now => {
     if (!on || document.hidden) { busy = false; return; }
     if (begun) {
-      const t = (now - begun) / TURN;
+      const t = (now - begun) / TURN; frames++;
       if (t > FLIP && fig.dataset.role !== POSES[next].name) {
         fig.dataset.role = POSES[next].name; hug(POSES[next].box);
         tag.dispatchEvent(new CustomEvent('role', { detail: POSES[next].role }));
       }
-      if (t >= 1) { at = next; begun = 0; since = now; paint(0); } else paint(Math.max(.0001, t));
+      if (t >= 1) {
+        const took = (now - begun) / frames, was = sharp; // ms per frame
+        at = next; begun = 0; since = now;
+        // Stuttered: draw the next change with fewer pixels. If that did not help, pixels are not the cause: go back
+        if (!settled) {
+          if (tried && took > tried.took * .75) { sharp = tried.sharp; settled = true; }
+          else if (took > 40 && sharp > .5) { tried = { took, sharp }; sharp = Math.max(.5, sharp * .7); }
+          else settled = true;
+        }
+        if (sharp !== was) size(); else paint(0);
+      } else paint(Math.max(.0001, t));
     } else if (asked || now - since > HOLD) start(now);
     requestAnimationFrame(step);
   };
@@ -249,13 +259,26 @@
       failIfMajorPerformanceCaveat: true }); // no graphics chip: keep the photo
     if (!gl) return;
     if (!await build()) return;
-    // Time a small frame of the change before loading the poses. Too slow at full size: keep the photo
-    const dot = new Uint8Array(4), trial = () => { paint(.45); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); };
-    cv.width = cv.height = 256; gl.viewport(0, 0, 256, 256); trial();
-    let best = 1e9; // best of a few, so one hiccup does not count as a slow device
-    for (let i = 0; i < 5 && best > 1; i++) { const began = performance.now(); trial(); best = Math.min(best, performance.now() - began); }
+    // Time the change at two sizes before loading the poses. The difference is the cost of the pixels alone,
+    // without the fixed delay of asking the graphics chip for an answer, which is long in some browsers
+    const dot = new Uint8Array(4), trial = async n => {
+      cv.width = cv.height = n; gl.viewport(0, 0, n, n);
+      let best = 1e9; // best of a few, so one hiccup does not count as a slow device
+      for (let i = 0; i < 5; i++) {
+        const began = performance.now();
+        for (let k = 0; k < 4; k++) paint(.45);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
+        if (i) best = Math.min(best, performance.now() - began); // the first one only warms up
+        if (i && (best < 1 || best > 60)) break;
+        await new Promise(k => setTimeout(k, 0));
+      }
+      return best;
+    };
+    const little = await trial(64), large = await trial(512);
     const full = fig.clientWidth * fig.clientHeight * 2.2 * Math.min(devicePixelRatio || 1, 2) ** 2;
-    if (best / 65536 * full > 120) return;
+    const cost = Math.max(0, large - little) / 4 / (512 ** 2 - 64 ** 2) * full; // ms for one full-size frame
+    if (cost > 480) return; // over 120 ms even at half resolution: keep the photo
+    if (cost > 30) sharp = Math.max(.5, Math.sqrt(30 / cost));
     const w = small ? 520 : 800;
     try {
       const all = await Promise.all(POSES.map(p => load(`${base}${p.name}-${w}.webp?v=2`)));
